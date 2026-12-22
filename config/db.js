@@ -1,8 +1,6 @@
 require("dotenv").config();
 const mysql = require("mysql2/promise");
 
-console.log("Destino:", process.env.MYSQL_HOST, process.env.MYSQL_PORT);
-
 const pool = mysql.createPool({
   host: process.env.MYSQL_HOST,
   user: process.env.MYSQL_USER,
@@ -18,6 +16,34 @@ const pool = mysql.createPool({
   enableKeepAlive: true,
   keepAliveInitialDelay: 10000
 });
+
+const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const erroresDeSueno = [
+  "PROTOCOL_CONNECTION_LOST",
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "ETIMEDOUT"
+];
+
+async function conReintento(fn, intentos = 8) {
+  for (let i = 1; i <= intentos; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      const reintentable = erroresDeSueno.includes(e.code);
+      if (!reintentable || i === intentos) throw e;
+      console.log("MySQL dormida, reintento " + i + " de " + intentos);
+      await esperar(2000);
+    }
+  }
+}
+
+const originalQuery = pool.query.bind(pool);
+const originalExecute = pool.execute.bind(pool);
+
+pool.query = (...args) => conReintento(() => originalQuery(...args));
+pool.execute = (...args) => conReintento(() => originalExecute(...args));
 
 pool.query("SELECT 1")
   .then(() => console.log("MySQL OK"))
